@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>极致丝滑华容道</title>
+    <style>
+        :root {
+            --unit-size: 80px;
+            --gap: 4px;
+            --board-bg: #eecfa1;
+            --border-color: #5d4037;
+            --text-color: #3e2723;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            background-color: #f5e6d3;
+            font-family: "Kaiti", "STKaiti", "KaiTi", serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none; /* 全局禁止默认触摸行为 */
+            overscroll-behavior: none;
+        }
+
+        h1 {
+            color: var(--text-color);
+            margin: 10px 0;
+            text-shadow: 1px 1px 0px rgba(255,255,255,0.5);
+        }
+
+        .header-controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 15px;
+            z-index: 100;
+        }
+
+        select {
+            padding: 8px 15px;
+            font-size: 16px;
+            border-radius: 8px;
+            border: 2px solid var(--border-color);
+            background: #fff8e1;
+            color: var(--text-color);
+            font-weight: bold;
+            outline: none;
+        }
+
+        .game-wrapper {
+            padding: 12px;
+            background: #5d4037;
+            border-radius: 12px;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.4), inset 0 0 15px rgba(0,0,0,0.6);
+            border: 2px solid #3e2723;
+        }
+
+        .board {
+            position: relative;
+            /* 宽高由JS动态计算，保证精确 */
+            background-color: var(--board-bg);
+            border-radius: 4px;
+            background-image: linear-gradient(rgba(255,255,255,0.15) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(255,255,255,0.15) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* 底部出口标记 */
+        .board::after {
+            content: "EXIT";
+            position: absolute;
+            bottom: -14px;
+            left: 25%;
+            width: 50%;
+            height: 14px;
+            background: #4e342e;
+            color: rgba(255,255,255,0.3);
+            font-size: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 0 0 10px 10px;
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.5);
+            letter-spacing: 2px;
+            z-index: 0;
+        }
+
+        .block {
+            position: absolute;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 28px;
+            font-weight: bold;
+            color: #fff;
+            border-radius: 8px;
+            /* 默认带有过渡，拖拽时会通过JS移除以保证跟手 */
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1); 
+            z-index: 10;
+            box-sizing: border-box;
+            border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.1), 0 4px 6px rgba(0,0,0,0.3);
+            cursor: grab;
+            /* 关键：防止移动端长按弹出菜单 */
+            -webkit-touch-callout: none; 
+        }
+
+        .block.dragging {
+            z-index: 100;
+            cursor: grabbing;
+            transition: none !important; /* 拖拽时必须移除过渡 */
+            filter: brightness(1.1);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.4);
+        }
+
+        /* 角色样式 */
+        .cc { background: linear-gradient(135deg, #d32f2f, #b71c1c); font-size: 38px; text-shadow: 0 2px 2px rgba(0,0,0,0.3); }
+        .gy { background: linear-gradient(135deg, #43a047, #2e7d32); }
+        .general { background: linear-gradient(135deg, #1976d2, #1565c0); }
+        .soldier { background: linear-gradient(135deg, #795548, #5d4037); font-size: 20px; }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            color: var(--text-color);
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+
+        button.btn-reset {
+            padding: 8px 24px;
+            font-size: 16px;
+            background: #6d4c41;
+            color: #fff;
+            border: none;
+            border-radius: 20px;
+            box-shadow: 0 4px #3e2723;
+            font-family: inherit;
+        }
+        button.btn-reset:active { transform: translateY(2px); box-shadow: 0 2px #3e2723; }
+
+        /* 胜利弹窗 */
+        .modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(4px);
+            display: flex; justify-content: center; align-items: center;
+            z-index: 999;
+            visibility: hidden; opacity: 0;
+            transition: 0.3s;
+        }
+        .modal.show { visibility: visible; opacity: 1; }
+        .modal-content {
+            background: #fff8e1; padding: 30px; border-radius: 16px;
+            text-align: center; border: 4px solid #8d6e63;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            animation: popUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes popUp { from { transform: scale(0.5); } to { transform: scale(1); } }
+
+        @media (max-width: 500px) {
+            :root { --unit-size: 21vw; }
+            h1 { font-size: 1.6rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>华容道</h1>
+
+    <div class="header-controls">
+        <select id="levelSelect" onchange="changeLevel()">
+            <option value="hengdao">横刀立马 (经典)</option>
+            <option value="cengceng">层层设防</option>
+            <option value="zuoyou">左右布兵</option>
+            <option value="sanlu">兵分三路</option>
+            <option value="shui">水泄不通</option>
+        </select>
+    </div>
+
+    <div class="game-wrapper">
+        <div class="board" id="board"></div>
+    </div>
+
+    <div class="controls">
+        <div>步数: <span id="stepCount" style="color:#c62828">0</span></div>
+        <button class="btn-reset" onclick="resetGame()">重 置</button>
+    </div>
+
+    <div class="modal" id="winModal">
+        <div class="modal-content">
+            <h2 style="color:#b71c1c;margin:0 0 10px 0;">🎉 胜利突围 🎉</h2>
+            <p>曹操成功逃脱！</p>
+            <p>消耗步数: <b id="finalSteps" style="font-size:1.4em">0</b></p>
+            <button class="btn-reset" onclick="closeModal(); resetGame();" style="margin-top:10px">再来一局</button>
+        </div>
+    </div>
+
+<script>
+    // --- 基础配置 ---
+    const COLS = 4;
+    const ROWS = 5;
+    const GAP = 4;
+    
+    // 动态计算尺寸
+    let unitSize = 0;
+    let gapSize = 0;
+    
+    // 关卡数据
+    const levels = {
+        'hengdao': [ // 横刀立马
+            {t:4,x:1,y:0,n:'曹操',c:'cc',id:'cc'}, {t:2,x:0,y:0,n:'张飞',c:'general'}, {t:2,x:3,y:0,n:'赵云',c:'general'},
+            {t:3,x:1,y:2,n:'关羽',c:'gy'}, {t:2,x:0,y:2,n:'马超',c:'general'}, {t:2,x:3,y:2,n:'黄忠',c:'general'},
+            {t:1,x:0,y:4,n:'卒',c:'soldier'}, {t:1,x:1,y:3,n:'卒',c:'soldier'}, {t:1,x:2,y:3,n:'卒',c:'soldier'}, {t:1,x:3,y:4,n:'卒',c:'soldier'}
+        ],
+        'cengceng': [ // 层层设防
+            {t:4,x:1,y:0,n:'曹操',c:'cc',id:'cc'}, {t:2,x:0,y:0,n:'张飞',c:'general'}, {t:2,x:3,y:0,n:'赵云',c:'general'},
+            {t:2,x:0,y:2,n:'马超',c:'general'}, {t:2,x:3,y:2,n:'黄忠',c:'general'}, {t:3,x:1,y:2,n:'关羽',c:'gy'},
+            {t:1,x:1,y:3,n:'卒',c:'soldier'}, {t:1,x:2,y:3,n:'卒',c:'soldier'}, {t:1,x:0,y:4,n:'卒',c:'soldier'}, {t:1,x:3,y:4,n:'卒',c:'soldier'}
+        ],
+        'shui': [ // 水泄不通
+            {t:4,x:1,y:0,n:'曹操',c:'cc',id:'cc'}, {t:2,x:0,y:0,n:'张飞',c:'general'}, {t:2,x:3,y:0,n:'赵云',c:'general'},
+            {t:2,x:0,y:2,n:'马超',c:'general'}, {t:2,x:3,y:2,n:'黄忠',c:'general'}, {t:3,x:1,y:2,n:'关羽',c:'gy'},
+            {t:1,x:0,y:4,n:'卒',c:'soldier'}, {t:1,x:1,y:3,n:'卒',c:'soldier'}, {t:1,x:2,y:3,n:'卒',c:'soldier'}, {t:1,x:3,y:4,n:'卒',c:'soldier'}
+        ],
+        'zuoyou': [ // 左右布兵
+             {t:4,x:1,y:0,n:'曹操',c:'cc',id:'cc'}, {t:2,x:0,y:0,n:'张飞',c:'general'}, {t:2,x:3,y:0,n:'赵云',c:'general'},
+             {t:2,x:0,y:2,n:'马超',c:'general'}, {t:2,x:3,y:2,n:'黄忠',c:'general'}, {t:3,x:1,y:3,n:'关羽',c:'gy'},
+             {t:1,x:1,y:2,n:'卒',c:'soldier'}, {t:1,x:2,y:2,n:'卒',c:'soldier'}, {t:1,x:0,y:4,n:'卒',c:'soldier'}, {t:1,x:3,y:4,n:'卒',c:'soldier'}
+        ],
+        'sanlu': [ // 兵分三路
+             {t:4,x:1,y:0,n:'曹操',c:'cc',id:'cc'}, {t:2,x:0,y:0,n:'张飞',c:'general'}, {t:2,x:3,y:0,n:'赵云',c:'general'},
+             {t:3,x:1,y:2,n:'关羽',c:'gy'}, {t:1,x:0,y:2,n:'卒',c:'soldier'}, {t:1,x:3,y:2,n:'卒',c:'soldier'},
+             {t:2,x:0,y:3,n:'马超',c:'general'}, {t:2,x:3,y:3,n:'黄忠',c:'general'}, {t:1,x:1,y:3,n:'卒',c:'soldier'}, {t:1,x:2,y:3,n:'卒',c:'soldier'}
+        ]
+    };
+
+    let blocks = [];
+    let steps = 0;
+    
+    // 拖拽相关状态
+    let isDragging = false;
+    let dragBlockIndex = -1;
+    let startPointerX, startPointerY;
+    let startBlockX, startBlockY; // 像素位置
+    let moveRange = {}; // {minX, maxX, minY, maxY} 允许移动的像素范围
+
+    const boardEl = document.getElementById('board');
+    const stepEl = document.getElementById('stepCount');
+    const modalEl = document.getElementById('winModal');
+
+    // --- 初始化与渲染 ---
+
+    function initGame() {
+        // 计算实际像素尺寸
+        updateMetrics();
+        window.addEventListener('resize', () => {
+            updateMetrics();
+            renderBoard(false); // 重新定位但不重置
+        });
+        changeLevel();
+    }
+
+    function updateMetrics() {
+        // 从CSS变量读取尺寸，但为了精确计算，我们解析computedStyle
+        const compStyle = getComputedStyle(document.documentElement);
+        // 获取当前屏幕下的单位大小，处理vw的情况
+        const tempDiv = document.createElement('div');
+        tempDiv.style.width = 'var(--unit-size)';
+        tempDiv.style.height = 'var(--gap)';
+        document.body.appendChild(tempDiv);
+        unitSize = parseFloat(getComputedStyle(tempDiv).width);
+        gapSize = parseFloat(getComputedStyle(tempDiv).height);
+        document.body.removeChild(tempDiv);
+        
+        // 设置棋盘容器大小
+        boardEl.style.width = (unitSize * COLS + gapSize * (COLS-1)) + 'px';
+        boardEl.style.height = (unitSize * ROWS + gapSize * (ROWS-1)) + 'px';
+    }
+
+    function changeLevel() {
+        const key = document.getElementById('levelSelect').value;
+        // 转换简写数据
+        const levelData = levels[key];
+        blocks = levelData.map(b => {
+            // t:type (1=1x1, 2=1x2, 3=2x1, 4=2x2)
+            let w = (b.t === 3 || b.t === 4) ? 2 : 1;
+            let h = (b.t === 2 || b.t === 4) ? 2 : 1;
+            return { ...b, w, h, el: null }; // 深拷贝
+        });
+        resetGame();
+    }
+
+    function resetGame() {
+        steps = 0;
+        stepEl.innerText = steps;
+        
+        // 如果是从changeLevel进来的，blocks已经是新的了
+        // 如果是点击重置按钮，需要重置 blocks 的坐标
+        // 为了简单，我们每次都重新从 levels 读取原始数据
+        const key = document.getElementById('levelSelect').value;
+        const rawData = levels[key];
+        blocks.forEach((b, i) => {
+            b.x = rawData[i].x;
+            b.y = rawData[i].y;
+        });
+
+        renderBoard(true);
+        closeModal();
+    }
+
+    function renderBoard(rebuildDOM) {
+        if (rebuildDOM) boardEl.innerHTML = '';
+        
+        blocks.forEach((block, index) => {
+            let div = block.el;
+            if (rebuildDOM || !div) {
+                div = document.createElement('div');
+                div.className = `block ${block.c}`;
+                div.innerText = block.n;
+                // 设置尺寸
+                div.style.width = (unitSize * block.w + gapSize * (block.w - 1)) + 'px';
+                div.style.height = (unitSize * block.h + gapSize * (block.h - 1)) + 'px';
+                
+                // 绑定 Pointer Events (兼容鼠标和触摸)
+                div.onpointerdown = (e) => handleDragStart(e, index);
+                
+                block.el = div;
+                boardEl.appendChild(div);
+            }
+            // 定位
+            setBlockPosition(div, block.x, block.y);
+        });
+    }
+
+    function setBlockPosition(el, gridX, gridY) {
+        const left = gridX * (unitSize + gapSize);
+        const top = gridY * (unitSize + gapSize);
+        el.style.transform = `translate(${left}px, ${top}px)`;
+    }
+
+    // --- 核心交互逻辑 (Real-time Dragging) ---
+
+    function handleDragStart(e, index) {
+        if (isDragging) return;
+        
+        e.preventDefault(); // 防止默认滚动
+        
+        const block = blocks[index];
+        const el = block.el;
+        
+        // 1. 计算当前可行走的范围 (Grid单位)
+        const range = getAvailableMoveRange(block);
+        
+        // 如果上下左右都不能走，直接返回，给个震动反馈
+        if (range.minX === 0 && range.maxX === 0 && range.minY === 0 && range.maxY === 0) {
+            el.style.transform = el.style.transform + " scale(0.95)";
+            setTimeout(() => setBlockPosition(el, block.x, block.y), 150);
+            return;
+        }
+
+        // 2. 记录初始状态
+        isDragging = true;
+        dragBlockIndex = index;
+        el.classList.add('dragging');
+        el.setPointerCapture(e.pointerId); // 关键：锁定指针，防止滑出元素后丢失事件
+
+        startPointerX = e.clientX;
+        startPointerY = e.clientY;
+        
+        // 记录块当前的像素位置 (transform的值)
+        const currentTransform = new WebKitCSSMatrix(window.getComputedStyle(el).transform);
+        startBlockX = currentTransform.m41;
+        startBlockY = currentTransform.m42;
+
+        // 3. 计算像素级限制范围
+        const cellSize = unitSize + gapSize;
+        moveRange = {
+            minX: startBlockX + range.minX * cellSize,
+            maxX: startBlockX + range.maxX * cellSize,
+            minY: startBlockY + range.minY * cellSize,
+            maxY: startBlockY + range.maxY * cellSize
+        };
+
+        // 4. 绑定移动和结束事件
+        el.onpointermove = handleDragMove;
+        el.onpointerup = handleDragEnd;
+        el.onpointercancel = handleDragEnd;
+    }
+
+    function handleDragMove(e) {
+        if (!isDragging) return;
+        
+        const dx = e.clientX - startPointerX;
+        const dy = e.clientY - startPointerY;
+        
+        // 简单的轴锁定：谁大听谁的，防止斜着走
+        let newX = startBlockX;
+        let newY = startBlockY;
+
+        if (Math.abs(dx) > Math.abs(dy)) {
+            // 水平移动
+            newX = startBlockX + dx;
+            // 限制边界
+            newX = Math.max(moveRange.minX, Math.min(newX, moveRange.maxX));
+        } else {
+            // 垂直移动
+            newY = startBlockY + dy;
+            // 限制边界
+            newY = Math.max(moveRange.minY, Math.min(newY, moveRange.maxY));
+        }
+
+        const el = blocks[dragBlockIndex].el;
+        el.style.transform = `translate(${newX}px, ${newY}px)`;
+    }
+
+    function handleDragEnd(e) {
+        if (!isDragging) return;
+        
+        const block = blocks[dragBlockIndex];
+        const el = block.el;
+        
+        el.classList.remove('dragging');
+        el.releasePointerCapture(e.pointerId);
+        el.onpointermove = null;
+        el.onpointerup = null;
+        
+        isDragging = false;
+
+        // 计算当前视觉位置对应的最近Grid位置
+        const currentTransform = new WebKitCSSMatrix(window.getComputedStyle(el).transform);
+        const curX = currentTransform.m41;
+        const curY = currentTransform.m42;
+        const cellSize = unitSize + gapSize;
+
+        // 计算移动了多少格 (四舍五入)
+        const deltaGridX = Math.round((curX - startBlockX) / cellSize);
+        const deltaGridY = Math.round((curY - startBlockY) / cellSize);
+
+        // 更新逻辑位置
+        if (deltaGridX !== 0 || deltaGridY !== 0) {
+            block.x += deltaGridX;
+            block.y += deltaGridY;
+            steps++;
+            stepEl.innerText = steps;
+        }
+
+        // 磁吸归位（利用CSS transition）
+        setBlockPosition(el, block.x, block.y);
+
+        // 检查胜利 (延迟一点点等动画开始)
+        setTimeout(checkWin, 200);
+    }
+
+    // --- 算法：获取某个方块当前允许移动的步数 ---
+    function getAvailableMoveRange(block) {
+        // 创建占用地图
+        let occupied = new Set();
+        blocks.forEach(b => {
+            if (b === block) return; // 排除自己
+            for(let i=0; i<b.w; i++) {
+                for(let j=0; j<b.h; j++) {
+                    occupied.add(`${b.x+i},${b.y+j}`);
+                }
+            }
+        });
+
+        // 检查某个格子是否可用
+        const isCellFree = (x, y) => {
+            if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return false; // 越界
+            return !occupied.has(`${x},${y}`);
+        };
+
+        // 检查方块整体移动是否合法
+        const canMoveTo = (dx, dy) => {
+            for(let i=0; i<block.w; i++) {
+                for(let j=0; j<block.h; j++) {
+                    if (!isCellFree(block.x + dx + i, block.y + dy + j)) return false;
+                }
+            }
+            return true;
+        };
+
+        let res = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+
+        // 向左探测
+        let d = -1;
+        while(canMoveTo(d, 0)) { res.minX = d; d--; }
+        // 向右探测
+        d = 1;
+        while(canMoveTo(d, 0)) { res.maxX = d; d++; }
+        // 向上探测
+        d = -1;
+        while(canMoveTo(0, d)) { res.minY = d; d--; }
+        // 向下探测
+        d = 1;
+        while(canMoveTo(0, d)) { res.maxY = d; d++; }
+
+        return res;
+    }
+
+    function checkWin() {
+        const cc = blocks.find(b => b.id === 'cc');
+        if (cc.x === 1 && cc.y === 3) {
+            document.getElementById('finalSteps').innerText = steps;
+            modalEl.classList.add('show');
+        }
+    }
+
+    function closeModal() {
+        modalEl.classList.remove('show');
+    }
+
+    // 启动
+    window.onload = initGame;
+
+</script>
+</body>
+</html>
